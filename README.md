@@ -13,6 +13,7 @@ options:
   -k, --kill            close the host window when the command's window closes
   -q, --quit-key <key>  key that closes the embedded window, e.g. ctrl+shift+q
                         modifiers: ctrl, shift, alt, super; key names as in xev
+  -t, --timeout <sec>   how long to wait for the command's window, default 1
   -h, --help            show this help
 
 Options go before the command, everything after it is passed on to it.

@@ -13,7 +13,8 @@
 
 #define ALLOW_NO_GUI
 
-#define TIMEOUT_MS 1000
+#define TIMEOUT 1
+#define S_TO_MS 1000
 #define STREQ(a, b) (strcmp((a), (b)) == 0)
 #define DIE(...) do { fprintf(stderr, __VA_ARGS__); return 1; } while(0)
 
@@ -29,6 +30,7 @@ void usage(const char *prog) {
         "  -k, --kill            close the host window when the command's window closes\n"
         "  -q, --quit-key <key>  key that closes the embedded window, e.g. ctrl+shift+q\n"
         "                        modifiers: ctrl, shift, alt, super; key names as in xev\n"
+        "  -t, --timeout <sec>   how long to wait for the command's window, default %i\n"
         "  -h, --help            show this help\n"
         "\n"
         "Options go before the command, everything after it is passed on to it.\n"
@@ -36,7 +38,7 @@ void usage(const char *prog) {
         "disclaimer: the first new window is embedded, even if another program opened it.\n"
         "\n"
         "example: %s -k mpv video.mp4\n",
-        prog, prog
+        prog, TIMEOUT, prog
     );
 }
 
@@ -122,7 +124,7 @@ void xCloseWindow(Display *display, Window w) {
     }
 }
 
-Window xForkExec(Display *display, Window w, char *cmd[]) {
+Window xForkExec(Display *display, Window w, char *cmd[], int timeout) {
     XSelectInput(display, DefaultRootWindow(display), SubstructureNotifyMask);
     XSync(display, False);
 
@@ -142,7 +144,7 @@ Window xForkExec(Display *display, Window w, char *cmd[]) {
     struct pollfd pfd = { .fd = ConnectionNumber(display), .events = POLLIN };
     for(;;) {
         while(!XPending(display)) {
-            if(poll(&pfd, 1, TIMEOUT_MS) == 0) {
+            if(poll(&pfd, 1, timeout * S_TO_MS) == 0) {
 #ifdef ALLOW_NO_GUI
                 int status = 0;
                 waitpid(pid, &status, 0);
@@ -180,17 +182,19 @@ int main(int argc, char *argv[]) {
         {"window-id", required_argument, NULL, 'w'},
         {"kill", no_argument, NULL, 'k'},
         {"quit-key", required_argument, NULL, 'q'},
+        {"timeout", required_argument, NULL, 't'},
         {"help", no_argument, NULL, 'h'},
         {0},
     };
 
     Window win = None;
     int kill = 0;
+    int timeout = TIMEOUT;
     unsigned int modifiers = ControlMask;
     KeySym keysym = XK_q;
 
     int c;
-    while((c = getopt_long(argc, argv, "+w:kq:h", long_opts, NULL)) != -1) {
+    while((c = getopt_long(argc, argv, "+w:kq:t:h", long_opts, NULL)) != -1) {
         switch(c) {
             case 'w':
                 if((win = strtoul(optarg, NULL, 0)) == None)
@@ -200,6 +204,10 @@ int main(int argc, char *argv[]) {
             case 'q':
                 if(!xParseKey(optarg, &modifiers, &keysym))
                     DIE("%s: invalid quit key\n", argv[0]);
+                break;
+            case 't':
+                if((timeout = atoi(optarg)) <= 0)
+                    DIE("%s: invalid timeout\n", argv[0]);
                 break;
             case 'h': usage(argv[0]); return 0;
             default: usage(argv[0]); return 1;
@@ -236,7 +244,7 @@ int main(int argc, char *argv[]) {
 
     XSelectInput(dpy, term, StructureNotifyMask);
 
-    if((child = xForkExec(dpy, term, cmd)) == None)
+    if((child = xForkExec(dpy, term, cmd, timeout)) == None)
         DIE("%s: no window from %s\n", argv[0], cmd[0]);
 
     XGrabKey(dpy, keycode, modifiers, term, True, GrabModeAsync, GrabModeAsync);
